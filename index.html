@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PANEL ĐEN - KEY & IP</title>
+    <style>
+        :root {
+            --bg: #070709;
+            --card: #0e0e12;
+            --line: #23232c;
+            --text: #f4f4f6;
+            --muted: #8e8e9b;
+            --accent: #ffffff;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        /* Ẩn toàn bộ panel/nền/nav gốc của v22 */
+        .cosmic-bg,
+        .blackhole-ring,
+        .star-dust,
+        .scan-line,
+        .bottom-nav,
+        #legacy-root {
+            display: none !important;
+        }
+
+        .dark-panel {
+            width: 100%;
+            max-width: 400px;
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .ip-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted);
+            padding: 8px 10px;
+            background: #09090c;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            font-family: ui-monospace, monospace;
+        }
+
+        .ip-bar strong { color: var(--text); }
+
+        .key-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .key-row input {
+            flex: 1;
+            min-width: 0;
+            background: #09090c;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 10px 12px;
+            color: var(--text);
+            font-family: ui-monospace, monospace;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .key-row input:focus { border-color: #4b4b5a; }
+
+        .key-row button {
+            background: var(--accent);
+            color: #070709;
+            border: 0;
+            border-radius: 10px;
+            padding: 0 14px;
+            font-weight: 700;
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .key-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .mod-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 62vh;
+            overflow-y: auto;
+        }
+
+        .mod-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            background: #09090c;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+        }
+
+        .mod-item.active { border-color: #ffffff; }
+
+        .mod-meta { min-width: 0; }
+        .mod-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mod-sub { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            inset: 0;
+            background: #272730;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .slider::before {
+            content: "";
+            position: absolute;
+            width: 18px;
+            height: 18px;
+            left: 3px;
+            top: 3px;
+            background: #fff;
+            border-radius: 50%;
+            transition: 0.2s;
+        }
+        .switch input:checked + .slider { background: #ffffff; }
+        .switch input:checked + .slider::before { transform: translateX(20px); background: #070709; }
+
+        .msg {
+            font-size: 12px;
+            color: var(--muted);
+            min-height: 16px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <main class="dark-panel" aria-label="Panel">
+        <div class="ip-bar">
+            <span>IP: <strong id="ipText">Đang lấy...</strong></span>
+            <span id="keyState">Chưa kích hoạt</span>
+        </div>
+
+        <div class="key-row">
+            <input id="keyInput" type="text" placeholder="Nhập key..." autocomplete="off">
+            <button id="keyBtn" type="button" onclick="submitKey()">Kích hoạt</button>
+        </div>
+
+        <div id="modList" class="mod-list"></div>
+        <div id="msgText" class="msg"></div>
+    </main>
+
+    <!-- Giữ khung gốc ẩn để không vỡ selector nếu có script ngoài tham chiếu -->
+    <div id="legacy-root" aria-hidden="true">
+        <input id="uuidField" type="hidden">
+        <span id="displayKeyShort"></span>
+        <span id="clientIpDisplay"></span>
+        <span id="countdownTimer"></span>
+        <span id="statusModName"></span>
+        <span id="serverHost"></span>
+        <span id="serverPort"></span>
+        <input id="toggleSwitch" type="checkbox">
+        <div id="aimSelector" class="hidden"></div>
+    </div>
+
+    <script>
+        const API_URL = window.location.href;
+        const DEFAULT_SERVER = 'apex.zenithsolitude.store';
+        const DEFAULT_PORT = 5434;
+
+        let clientIP = null;
+        let currentKey = '';
+        let keyValid = false;
+        let activeFile = null;
+        let activeName = null;
+        let busy = false;
+
+        let mods = [
+            { file: 'antenav16.txt', name: 'AIM ANTENA V16', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'bd70ante.txt', name: 'AIM BODY 70 ANTEA', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'dragv16.txt', name: 'AIM DRAG V16', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'magic1.txt', name: 'Aim MagicBullet', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'magicante.txt', name: 'Aim MagicBullet Antena', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'chams7mu.txt', name: 'CHAMS 7 MÀU', server: DEFAULT_SERVER, port: 9011 },
+            { file: 'modalokv1.txt', name: 'MOD ALOK V1', server: DEFAULT_SERVER, port: 9012 },
+            { file: 'bd90.txt', name: 'AIM BODY 90% ANTENA', server: DEFAULT_SERVER, port: 5434 },
+            { file: 'bd90ante.txt', name: 'AIM BODY 90%', server: DEFAULT_SERVER, port: 5434 }
+        ];
+
+        function setMsg(text) {
+            document.getElementById('msgText').textContent = text || '';
+        }
+
+        function getUUID() {
+            const k = 'zenith_panel_uuid';
+            let id = '';
+            try { id = localStorage.getItem(k) || ''; } catch (e) {}
+            if (!id) {
+                const b = new Uint8Array(6);
+                crypto.getRandomValues(b);
+                id = 'VIP-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+                try { localStorage.setItem(k, id); } catch (e) {}
+            }
+            document.getElementById('uuidField').value = id;
+            return id;
+        }
+
+        async function postAction(action, extra = {}) {
+            const fd = new FormData();
+            fd.append('action', action);
+            fd.append('browser_uuid', getUUID());
+            if (clientIP) fd.append('client_ip', clientIP);
+            for (const [k, v] of Object.entries(extra)) {
+                if (v !== undefined && v !== null) fd.append(k, String(v));
+            }
+            const r = await fetch(API_URL, { method: 'POST', body: fd });
+            return r.json();
+        }
+
+        async function detectIP() {
+            try {
+                const r = await fetch('https://api4.ipify.org?format=json');
+                const j = await r.json();
+                clientIP = j.ip || null;
+            } catch (e) {
+                clientIP = null;
+            }
+            const label = clientIP || 'Không xác định';
+            document.getElementById('ipText').textContent = label;
+            document.getElementById('clientIpDisplay').textContent = label;
+        }
+
+        async function loadMods() {
+            try {
+                const data = await postAction('get_aims');
+                if (data.status === 'success' && Array.isArray(data.aims) && data.aims.length) {
+                    const list = data.aims
+                        .filter(a => a && a.file && (!a.status || a.status === 'active'))
+                        .map(a => ({
+                            file: String(a.file),
+                            name: String(a.name || a.file),
+                            server: String(a.server || DEFAULT_SERVER),
+                            port: Number(a.port) || DEFAULT_PORT
+                        }));
+                    if (list.length) mods = list;
+                }
+            } catch (e) {}
+            renderMods();
+        }
+
+        function renderMods() {
+            const box = document.getElementById('modList');
+            box.replaceChildren();
+
+            mods.forEach(m => {
+                const isOn = activeFile === m.file;
+                const row = document.createElement('div');
+                row.className = 'mod-item' + (isOn ? ' active' : '');
+
+                const meta = document.createElement('div');
+                meta.className = 'mod-meta';
+
+                const name = document.createElement('div');
+                name.className = 'mod-name';
+                name.textContent = m.name;
+
+                const sub = document.createElement('div');
+                sub.className = 'mod-sub';
+                sub.textContent = `${m.server}:${m.port}`;
+
+                meta.append(name, sub);
+
+                const sw = document.createElement('label');
+                sw.className = 'switch';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = isOn;
+                cb.addEventListener('change', () => onToggle(m, cb.checked, cb));
+
+                const sl = document.createElement('span');
+                sl.className = 'slider';
+
+                sw.append(cb, sl);
+                row.append(meta, sw);
+                box.appendChild(row);
+            });
+        }
+
+        async function submitKey() {
+            if (busy) return;
+            const key = document.getElementById('keyInput').value.trim();
+            if (!key) return setMsg('Nhập key trước.');
+
+            busy = true;
+            document.getElementById('keyBtn').disabled = true;
+            setMsg('Đang kiểm tra key...');
+
+            try {
+                const data = await postAction('check_key', { key_code: key });
+                if (data.status === 'success') {
+                    currentKey = key;
+                    keyValid = true;
+                    document.getElementById('keyState').textContent = 'Hợp lệ';
+                    document.getElementById('displayKeyShort').textContent = key.slice(0, 6);
+                    if (data.activated && data.activation_data) {
+                        activeFile = data.activation_data.file || null;
+                        activeName = data.activation_data.mod || data.activation_data.aim || null;
+                        renderMods();
+                    }
+                    setMsg(data.message || 'Key hợp lệ.');
+                } else {
+                    keyValid = false;
+                    document.getElementById('keyState').textContent = 'Không hợp lệ';
+                    setMsg(data.message || 'Key không hợp lệ.');
+                }
+            } catch (e) {
+                setMsg('Lỗi kết nối.');
+            } finally {
+                busy = false;
+                document.getElementById('keyBtn').disabled = false;
+            }
+        }
+
+        async function onToggle(mod, checked, cb) {
+            if (busy) { cb.checked = !checked; return; }
+            if (!keyValid || !currentKey) {
+                cb.checked = false;
+                return setMsg('Kích hoạt key trước.');
+            }
+            if (!clientIP) {
+                cb.checked = false;
+                return setMsg('Chưa xác định được IP.');
+            }
+
+            busy = true;
+            try {
+                if (checked) {
+                    if (activeFile && activeFile !== mod.file) {
+                        await postAction('remove_ip', {
+                            key_code: currentKey,
+                            file_name: activeFile,
+                            mod_type: activeName || ''
+                        });
+                    }
+                    const data = await postAction('add_ip', {
+                        key_code: currentKey,
+                        file_name: mod.file,
+                        mod_type: mod.name
+                    });
+                    if (data.status === 'success') {
+                        activeFile = mod.file;
+                        activeName = mod.name;
+                        setMsg(`Đã bật ${mod.name}`);
+                    } else {
+                        cb.checked = false;
+                        setMsg(data.message || 'Bật thất bại.');
+                    }
+                } else {
+                    const data = await postAction('remove_ip', {
+                        key_code: currentKey,
+                        file_name: mod.file,
+                        mod_type: mod.name
+                    });
+                    if (data.status === 'success') {
+                        if (activeFile === mod.file) { activeFile = null; activeName = null; }
+                        setMsg(`Đã tắt ${mod.name}`);
+                    } else {
+                        cb.checked = true;
+                        setMsg(data.message || 'Tắt thất bại.');
+                    }
+                }
+            } catch (e) {
+                cb.checked = !checked;
+                setMsg('Lỗi kết nối.');
+            } finally {
+                busy = false;
+                renderMods();
+            }
+        }
+
+        (async function init() {
+            const qKey = new URLSearchParams(location.search).get('key');
+            if (qKey) document.getElementById('keyInput').value = qKey;
+            await detectIP();
+            await loadMods();
+        })();
+    </script>
+</body>
+</html>
